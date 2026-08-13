@@ -1,7 +1,7 @@
 {
-  "version": "2.6.23",
-  "min_version": "2.6.22",
-  "released": "2026-06-16",
-  "forceUpdate": false,
-  "notes": "Fixes admin Sync Config to All Devices (trailers/customers now save and propagate)."
+  "version": "2.6.25",
+  "min_version": "2.6.25",
+  "released": "2026-08-13",
+  "forceUpdate": true,
+  "notes": "Product Type list updated: adds Wet Noodles, Ramen, Misc, Corn By-Product, Wheat By-Product, Rice By-Product. Test entries removed."
 }
