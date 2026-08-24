@@ -27,7 +27,7 @@
     var qs = window.location.search || '';
     if (qs.indexOf('v=') !== -1) return; // already cache-busted this load, don't loop
 
-    var BOOT_VERSION_HINT = '2.6.25'; // injected during build below
+    var BOOT_VERSION_HINT = '2.6.26'; // injected during build below
     var url = './version.json?_=' + Date.now();
     var xhr = new XMLHttpRequest();
     xhr.open('GET', url, true);
@@ -932,6 +932,7 @@ document.addEventListener('DOMContentLoaded', function(){
       <span class="sys-toggle">+</span>
     </div>
     <div class="sys-update-body" style="display:none">
+      <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Aug 24</div><div class="sys-update-text">v2.6.26 - FINISH LOAD fix. "Finish failed: unauthorized" is gone. START LOAD, FINISH LOAD and DELETE unfinished load now talk to the server correctly. If a load was started while this was broken, tapping FINISH sends it in as a full load automatically.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Aug 13</div><div class="sys-update-text">v2.6.25 - Product Type list updated. New types added: Wet Noodles, Ramen, Misc, Corn By-Product, Wheat By-Product, Rice By-Product. Nut Mix stays its own checkbox. All old test entries removed.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Jun 26</div><div class="sys-update-text">v2.6.24 - History fixed. The activity log had quietly stopped saving to the server on Jun 11 because the security token added that day was not attached to activity records - so the History tab only showed whatever was on your own phone. Token now attached: every driver’s logins, loads, fuel and DVIR write to the shared log again. Also bumped the default History window from 7 to 30 days so the full crew’s activity shows up the moment you open the tab.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">May 12</div><div class="sys-update-text">v2.6.6 - Photo upload disabled. Hard copy scale ticket is the system of record. Photos were causing intermittent silent drops on certain suppliers (Maruchan, HEB SNACKS) where the load looked submitted but never reached the sheet. Cutting the photo path eliminates the failure mode entirely - drivers fill the form, hit SUBMIT, load lands every time.</div></div>
@@ -1700,7 +1701,7 @@ function roundTons(net) {
 }
 
 // ===== AUTO-UPDATE (v2.5.7) =====
-const APP_VERSION = '2.6.25';
+const APP_VERSION = '2.6.26';
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 async function checkForUpdate() {
@@ -2229,7 +2230,8 @@ async function startLoad() {
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify(Object.assign({}, backendEntry, {
           messageType: 'loadStart',
-          action: 'loadStart'
+          action: 'loadStart',
+          token: sheetsSync.getToken() // v2.6.26: token required since ENFORCE_TOKEN flipped Jun 11
         }))
       });
       if (resp.ok) {
@@ -2296,7 +2298,8 @@ async function finishLoad() {
       photoData: photoData,
       notes: notes,
       timestamp: ts,
-      driver: (window.currentUser || '')
+      driver: (window.currentUser || ''),
+      token: sheetsSync.getToken() // v2.6.26: token required since ENFORCE_TOKEN flipped Jun 11
     };
 
     showToast('Finishing load - ' + tons + ' tons...');
@@ -2332,6 +2335,24 @@ async function finishLoad() {
       } catch(_) {}
       logActivity('Load Finished', (window.currentUser||'?') + ' - ' + _finType + ' - ' + _finSrc + ' - ' + tons + ' tons');
       exitResumeMode();
+      refreshOpenLoadsList();
+    } else if (/loadId not found/i.test(errMsg)) {
+      // v2.6.26: the START LOAD for this one never reached the server (tokenless
+      // POSTs were rejected Jun 11 - Aug 24). Form is fully restored by resumeLoad,
+      // so hand it to the normal one-step SUBMIT path instead of stranding the driver.
+      var _fbId = currentResumeLoadId;
+      currentResumeLoadId = null;
+      try {
+        var _remaining = getOpenLoadsLocal().filter(function(l){ return l.loadId !== _fbId; });
+        saveOpenLoadsLocal(_remaining);
+        markLoadDeleted(_fbId);
+      } catch(_) {}
+      var _bn = document.getElementById('resumeModeBanner'); if (_bn) _bn.style.display = 'none';
+      var _bs = document.getElementById('btnStartLoad'); if (_bs) _bs.style.display = 'block';
+      var _bb = document.getElementById('btnSubmitLoad'); if (_bb) _bb.style.display = 'block';
+      var _bf = document.getElementById('btnFinishLoad'); if (_bf) _bf.style.display = 'none';
+      showToast('Server never got the START - submitting as a full load...');
+      await submitLoad();
       refreshOpenLoadsList();
     } else {
       showToast('⚠ Finish failed: ' + errMsg + ' - load still Open', true);
@@ -2657,7 +2678,8 @@ async function deleteOpenLoad(loadId, source) {
       loadId: loadId,
       driver: me,
       deletedBy: me,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      token: sheetsSync.getToken() // v2.6.26: token required since ENFORCE_TOKEN flipped Jun 11
     };
     fetch(url, {
       method: 'POST',

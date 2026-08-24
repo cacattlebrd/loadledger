@@ -1,7 +1,7 @@
 {
-  "version": "2.6.25",
-  "min_version": "2.6.25",
-  "released": "2026-08-13",
+  "version": "2.6.26",
+  "min_version": "2.6.26",
+  "released": "2026-08-24",
   "forceUpdate": true,
-  "notes": "Product Type list updated: adds Wet Noodles, Ramen, Misc, Corn By-Product, Wheat By-Product, Rice By-Product. Test entries removed."
+  "notes": "FINISH LOAD fix: START/FINISH/DELETE unfinished load now send the auth token. 'Finish failed: unauthorized' resolved. Loads started while broken auto-submit as full loads on FINISH."
 }
