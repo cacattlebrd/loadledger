@@ -426,48 +426,87 @@ function pinPress(digit){
 function pinBack(){pinEntry=pinEntry.slice(0,-1);updateDots();document.getElementById('pin-error').textContent='';}
 function pinClear(){pinEntry='';updateDots();document.getElementById('pin-error').textContent='';}
 
-function checkPin(){
+// v2.7.0: the SERVER checks the PIN. No PINs live in this file or on the phone.
+const llSession = {
+  _all(){ try{ return JSON.parse(localStorage.getItem('ll_sessions')||'{}')||{}; }catch(e){ return {}; } },
+  get(uid){ const s=this._all()[uid]; return (s&&s.token&&s.exp>Date.now())?s:null; },
+  set(uid,s){ const a=this._all(); a[uid]=s; localStorage.setItem('ll_sessions', JSON.stringify(a)); },
+  clear(uid){ const a=this._all(); delete a[uid]; localStorage.setItem('ll_sessions', JSON.stringify(a)); },
+  token(){ const s=window.currentUserId?this.get(window.currentUserId):null; return s?s.token:''; }
+};
+function llHex(buf){ return Array.from(new Uint8Array(buf)).map(b=>('0'+b.toString(16)).slice(-2)).join(''); }
+async function llPinHash(pin, saltHex){
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:enc.encode(saltHex), iterations:150000}, key, 256);
+  return llHex(bits);
+}
+function llScrubLocalPins(){
+  try{
+    const raw=localStorage.getItem('ll_cfg_drivers'); if(!raw) return;
+    const arr=JSON.parse(raw); if(!Array.isArray(arr)) return;
+    let changed=false;
+    arr.forEach(d=>{ if(d && Object.prototype.hasOwnProperty.call(d,'pin')){ if(d.pin) d.hasPin=true; delete d.pin; changed=true; } });
+    if(changed) localStorage.setItem('ll_cfg_drivers', JSON.stringify(arr));
+  }catch(e){}
+}
+llScrubLocalPins();
+let pinBusy=false;
+async function checkPin(){
+  if(pinBusy) return;
   const user=document.getElementById('pin-user-select').value;
   const err=document.getElementById('pin-error');
   if(!user){err.textContent='Select your name first';pinEntry='';updateDots();return;}
   if(failCount>=MAX_FAILS){err.textContent='Too many attempts. Reload page.';pinEntry='';updateDots();return;}
+  const pin=pinEntry;
+  pinBusy=true; err.textContent='Checking...';
+  let result=null, offline=false, who=null, ok=false;
+  try{
+    const resp=await fetch(sheetsSync.getWebAppUrl(), {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({type:'login', user:user, pin:pin})});
+    if(!resp.ok) throw new Error('HTTP '+resp.status);
+    result=await resp.json();
+  }catch(e){ offline=true; }
+  try{
+    if(!offline && result && result.success===true && result.token && result.user){
+      who=result.user;
+      llSession.set(who.id, {token:result.token, exp:result.exp, userId:who.id, name:who.name, role:who.role});
+      try{ const salt=llHex(crypto.getRandomValues(new Uint8Array(16))); const h=await llPinHash(pin,salt); localStorage.setItem('ll_pv_'+who.id, JSON.stringify({salt:salt,hash:h})); }catch(_){}
+      ok=true;
+    } else if(offline){
+      // No signal: allow it only if this phone has logged this person in before (within 30 days).
+      const sess=llSession.get(user); let pv=null;
+      try{ pv=JSON.parse(localStorage.getItem('ll_pv_'+user)||'null'); }catch(_){}
+      if(sess && pv && pv.salt && (await llPinHash(pin,pv.salt))===pv.hash){ ok=true; who={id:sess.userId,name:sess.name,role:sess.role}; }
+      else if(!(sess && pv)){ err.textContent='No signal. First login on this phone needs signal.'; pinEntry='';updateDots(); return; }
+    }
+  } finally { pinBusy=false; }
 
-  const drivers = getConfig('drivers');
-  const driver = drivers.find(d => d.id === user);
-
-  if(driver && driver.pin && driver.pin === pinEntry){
-    window.currentUser = driver.name || user;
-    window.currentUserId = user;
-    window.isAdmin = (driver.role === 'admin');
-    logActivity("Login", window.currentUser + " logged in" + (window.isAdmin ? " (admin)" : ""));
+  if(ok){
+    err.textContent='';
+    window.currentUser = who.name || user;
+    window.currentUserId = who.id || user;
+    window.isAdmin = (who.role === 'admin');
+    logActivity("Login", window.currentUser + " logged in" + (window.isAdmin ? " (admin)" : "") + (offline ? " (offline)" : ""));
     document.getElementById('pin-overlay').classList.add('hidden');
       gpsTracker.start(); // Start GPS tracking on clock-in
     document.body.classList.remove('locked');
     if(window.isAdmin) {
       document.getElementById('sync-section').classList.remove('hidden');
-      // v2.6.14: admin override hidden per Chad request (code kept intact, just never shown)
-      // document.getElementById('adminOverride').classList.remove('hidden');
       document.getElementById('tab-admin').classList.remove('hidden');
     }
-    // v2.6.9: removed admin gate. Always auto-pick the user's name in driver dropdowns.
-    // Admin can manually change a dropdown when logging a load on behalf of another driver.
-    autoSelectDriver(user);
-    // v2.6.3: paint Open Loads banner IMMEDIATELY after login. Without this,
-    // the list was waiting on the 60s interval to fire - drivers saw a blank
-    // LOAD tab for up to 2 minutes after logging back in.
-    try {
-      if (typeof renderOpenLoadsListSync === 'function') renderOpenLoadsListSync();
-    } catch(_) {}
-    try {
-      if (typeof refreshOpenLoadsList === 'function') {
-        setTimeout(function(){ refreshOpenLoadsList(); }, 200);
-      }
-    } catch(_) {}
+    autoSelectDriver(window.currentUserId);
+    try { if (typeof renderOpenLoadsListSync === 'function') renderOpenLoadsListSync(); } catch(_) {}
+    try { if (typeof refreshOpenLoadsList === 'function') { setTimeout(function(){ refreshOpenLoadsList(); }, 200); } } catch(_) {}
+    // v2.7.0: now that we hold a session, pull the full config and flush anything queued.
+    try { if (!offline && typeof configSync !== 'undefined') configSync.pull(); } catch(_) {}
+    try { if (!offline && sheetsSync.retryQueue) setTimeout(function(){ sheetsSync.retryQueue(); }, 1500); } catch(_) {}
   }else{
     failCount++;
     const r=MAX_FAILS-failCount;
-    logActivity("PIN Failed", (document.getElementById("driverSelect") ? document.getElementById("driverSelect").value : "unknown") + " - wrong PIN attempt");
-    err.textContent=r>0?'Wrong PIN ('+r+' attempts left)':'Too many attempts. Reload page.';
+    logActivity("PIN Failed", user + " - wrong PIN attempt");
+    if(result && result.error==='locked') err.textContent='Too many tries. Wait 15 minutes.';
+    else if(result && result.error && String(result.error).indexOf('Unknown submission')===0) err.textContent='Server update pending. Call Chad.';
+    else err.textContent=r>0?'Wrong PIN ('+r+' attempts left)':'Too many attempts. Reload page.';
     pinEntry='';updateDots();
   }
 }
@@ -488,9 +527,8 @@ function autoSelectDriver(userId){
 function getConfig(key) {
   const defaults = {
     drivers: [
-      {"id":"admin","name":"Chad Crocker","pin":"2636","role":"admin","group":"Admin"},
-      {"id":"juan","name":"Juan Gutierrez","pin":"8258","role":"driver","group":"BRD Drivers"},
-      {"id":"james","name":"James Gass","pin":"5796","role":"admin","group":"BRD Drivers"},
+      {"id":"admin","name":"Chad Crocker","role":"admin","group":"Admin"},
+      {"id":"james","name":"James Gass","role":"admin","group":"BRD Drivers"},
       {"id":"cuatrot","name":"Cuatro T","pin":"","role":"driver","group":"Contract Haulers"},
       {"id":"treshijos","name":"Tres Hijos","pin":"","role":"driver","group":"Contract Haulers"},
       {"id":"luckey","name":"Luckey","pin":"","role":"driver","group":"Contract Haulers"},
@@ -545,7 +583,8 @@ function setConfig(key, arr) {
   localStorage.setItem('ll_cfg_'+key, JSON.stringify(arr));
   // Auto-push to server when admin saves config
   if (window.isAdmin && typeof configSync !== 'undefined') {
-    configSync.push(key, arr).then(function() {
+    configSync.push(key, arr).then(function(ok) {
+      if (key === 'drivers') { llScrubLocalPins(); if (!ok) showToast('Driver change NOT saved to server - check signal', true); }
       var badge = document.getElementById('versionBadge');
       var hv = document.getElementById('headerVersion'); var pv = document.getElementById('pinVersion'); var ver = 'v' + APP_VERSION; if (hv) { hv.textContent = ver + ' \u2714 synced'; setTimeout(function(){ hv.textContent = ver; }, 2000); } if (pv) { pv.textContent = ver + ' \u2714 synced'; setTimeout(function(){ pv.textContent = ver; }, 2000); } if (badge) { badge.textContent = ver; }
     });
@@ -979,7 +1018,7 @@ document.addEventListener('DOMContentLoaded', function(){
   <button class="admin-btn-add" onclick="showAddDriverForm()">+ Add Driver</button>
   <div id="adminAddDriverForm" class="admin-inline-form" style="display:none">
     <input type="text" id="adminDriverName" placeholder="Full name">
-    <input type="text" id="adminDriverPin" placeholder="4-digit PIN" maxlength="4">
+    <input type="text" id="adminDriverPin" placeholder="New 4-digit PIN (blank = keep)" maxlength="4">
     <select id="adminDriverGroup">
       <option value="Admin">Admin</option>
       <option value="BRD Drivers">BRD Drivers</option>
@@ -1701,7 +1740,7 @@ function roundTons(net) {
 }
 
 // ===== AUTO-UPDATE (v2.5.7) =====
-const APP_VERSION = '2.6.27';
+const APP_VERSION = '2.7.0';
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 async function checkForUpdate() {
@@ -2453,7 +2492,7 @@ async function refreshOpenLoadsList() {
   var remoteOpen = [];
   try {
     var url = sheetsSync.getWebAppUrl() + '?action=getOpenLoads&driver=' + encodeURIComponent(driver);
-    var resp = await fetch(url, { method: 'GET' });
+    var resp = await fetch(sheetsSync.getWebAppUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'getopenloads', driver: driver, token: sheetsSync.getToken() }) });
     if (resp.ok) {
       var data = await resp.json();
       if (data && data.success && Array.isArray(data.loads)) {
@@ -3129,7 +3168,7 @@ function loadHistoryData() {
     applyFiltersAndRender(true);
     return;
   }
-  fetch(url + "?action=getHistory&tab=activity&limit=500")
+  fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ type: "gethistory", tab: "activity", limit: 500, token: sheetsSync.getToken() }) })
     .then(function(r){ return r.json(); })
     .then(function(data){
       var remote = (data && data.entries) ? data.entries : [];
@@ -3282,7 +3321,7 @@ function renderAdminDrivers() {
   drivers.forEach(d => {
     const item = document.createElement('div');
     item.className = 'admin-list-item';
-    const pinDisplay = d.pin ? '****' : 'N/A';
+    const pinDisplay = (d.hasPin || d.pin) ? '****' : 'N/A';
     item.innerHTML = `
       <div class="item-info">
         <div style="font-weight:600;color:#e2e8f0">${d.name}</div>
@@ -3303,7 +3342,7 @@ function editDriver(id) {
   if (!driver) return;
   editingDriver = id;
   document.getElementById('adminDriverName').value = driver.name;
-  document.getElementById('adminDriverPin').value = driver.pin;
+  document.getElementById('adminDriverPin').value = ''; // v2.7.0: blank = keep current PIN
   document.getElementById('adminDriverGroup').value = driver.group;
   document.getElementById('adminDriverRole').value = driver.role;
   document.getElementById('adminAddDriverForm').style.display = 'block';
@@ -3331,20 +3370,21 @@ function saveDriver() {
   const role = document.getElementById('adminDriverRole').value;
 
   if (!name) { showToast('Name is required'); return; }
-  if (role === 'admin' && !pin) { showToast('Admin drivers need a PIN'); return; }
+  const _existing = editingDriver ? drivers.find(d => d.id === editingDriver) : null;
+  if (role === 'admin' && !pin && !(_existing && _existing.hasPin)) { showToast('Admin drivers need a PIN'); return; }
   if (pin && pin.length !== 4) { showToast('PIN must be 4 digits'); return; }
 
   if (editingDriver) {
     const idx = drivers.findIndex(d => d.id === editingDriver);
     if (idx >= 0) {
       drivers[idx].name = name;
-      drivers[idx].pin = pin;
+      if (pin) { drivers[idx].pin = pin; drivers[idx].hasPin = true; }
       drivers[idx].group = group;
       drivers[idx].role = role;
     }
   } else {
     const newId = name.toLowerCase().replace(/\s+/g, '').substring(0, 8);
-    drivers.push({id: newId, name, pin, group, role});
+    drivers.push(pin ? {id: newId, name, pin, hasPin: true, group, role} : {id: newId, name, group, role});
   }
 
   setConfig('drivers', drivers);
@@ -4251,8 +4291,10 @@ const configSync = (() => {
   // Pull config from server (Google Sheet via Apps Script)
   async function pull() {
     try {
-      const url = sheetsSync.getWebAppUrl() + '?action=getConfig';
-      const resp = await fetch(url);
+      const tok = sheetsSync.getToken();
+      const resp = tok
+        ? await fetch(sheetsSync.getWebAppUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'getconfig', token: tok }) })
+        : await fetch(sheetsSync.getWebAppUrl() + '?action=getConfig');
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const data = await resp.json();
       if (data && data.config) {
@@ -4263,6 +4305,7 @@ const configSync = (() => {
             localStorage.setItem('ll_cfg_' + cat, JSON.stringify(data.config[cat]));
           }
         });
+        llScrubLocalPins(); // v2.7.0: never keep a PIN on the phone
         localStorage.setItem(SYNC_KEY, Date.now().toString());
         console.log('[configSync] Pulled config from server');
         return true;
@@ -4337,7 +4380,7 @@ const configSync = (() => {
 const sheetsSync = (() => {
   const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwjDeDTHZ5ca97RVZL-jizNgs6fXgjij8y8McPyieqVeadAkdr0FW5E_iQSRa7W2nKjkw/exec';
   const QUEUE_KEY = 'll_sync_queue';
-  const LL_TOKEN = '9io-MrJ1gzvIHori87hhPX3mE2PPmhzw'; // v2.6.21: backend auth handshake
+  // v2.7.0: no shared token in source. Token = this user's login session.
 
   function getQueue() {
     try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; }
@@ -4354,7 +4397,7 @@ const sheetsSync = (() => {
     // hijacks, and backend errors all looked like success. Now we read the
     // response, parse it, and only markSynced() if the backend confirms.
     // Backend WebApp.gs dispatches on data.type (not data.action). Include both.
-    const payload = { ...data, action, messageType: action, token: LL_TOKEN };
+    const payload = { ...data, action, messageType: action, token: llSession.token() };
     const ts = data.timestamp || new Date().toISOString();
     try {
       const resp = await fetch(WEBAPP_URL, {
@@ -4431,7 +4474,7 @@ const sheetsSync = (() => {
     let sent = 0;
     for (const item of q) {
       try {
-        const payload = Object.assign({}, item.data, { action: item.action, messageType: item.action, type: (item.data && item.data.type) || item.action, token: LL_TOKEN });
+        const payload = Object.assign({}, item.data, { action: item.action, messageType: item.action, type: (item.data && item.data.type) || item.action, token: llSession.token() });
         const resp = await fetch(WEBAPP_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain' },
@@ -4504,7 +4547,7 @@ const sheetsSync = (() => {
     });
   }
 
-  return { send, retryQueue, syncAll, getStatus, isSynced, getWebAppUrl: function() { return WEBAPP_URL; }, getToken: function() { return LL_TOKEN; } };
+  return { send, retryQueue, syncAll, getStatus, isSynced, getWebAppUrl: function() { return WEBAPP_URL; }, getToken: function() { return llSession.token(); } };
 })();
 
 // v2.6.0: Small pending-sync badge on the LOAD tab. Tells the driver at a
