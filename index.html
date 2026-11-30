@@ -831,28 +831,85 @@ document.addEventListener('DOMContentLoaded', function(){
       <option value="">Select truck...</option>
     </select>
   </div>
-  <div class="calc-row">
+  <!-- v2.7.1: where did you fill up? Plant (bulk tank, office prices it) or Fuel Station (driver enters receipt). -->
+  <div class="section-title">Where did you fill up?</div>
+  <div class="toggle-row">
+    <div class="toggle-btn" id="fuel-btn-plant" onclick="setFuelLocation('plant')">&#127981; PLANT<br><span style="font-size:10px;font-weight:400">Yard tank / DEF boxes</span></div>
+    <div class="toggle-btn" id="fuel-btn-station" onclick="setFuelLocation('station')">&#9981; FUEL STATION<br><span style="font-size:10px;font-weight:400">Paid at the pump</span></div>
+  </div>
+  <div id="fuelPlantFields" style="display:none">
+    <div class="calc-row">
+      <div class="form-group">
+        <label>Diesel pumped (gal)</label>
+        <input type="number" id="fuelGal" placeholder="0" step="0.1" inputmode="decimal">
+      </div>
+      <div class="form-group">
+        <label>DEF boxes used</label>
+        <input type="number" id="defBoxes" placeholder="0" step="1" min="0" inputmode="numeric">
+      </div>
+    </div>
+  </div>
+  <div id="fuelStationFields" style="display:none">
     <div class="form-group">
-      <label>Diesel pumped (gal)</label>
-      <input type="number" id="fuelGal" placeholder="0" step="0.1" inputmode="decimal">
+      <label>Station</label>
+      <select id="stationPick" onchange="onStationPick()">
+        <option value="">Select station...</option>
+        <option>Loves</option>
+        <option>QT</option>
+        <option>Pilot / Flying J</option>
+        <option>TA / Petro</option>
+        <option>Valero</option>
+        <option>Circle K</option>
+        <option>Buc-ees</option>
+        <option value="Other">Other (type it)</option>
+      </select>
+    </div>
+    <div class="form-group" id="stationOtherWrap" style="display:none">
+      <label>Station name</label>
+      <input type="text" id="stationOther" placeholder="Name and town" maxlength="40" autocomplete="off">
+    </div>
+    <div class="calc-row">
+      <div class="form-group">
+        <label>Diesel (gal)</label>
+        <input type="number" id="stDieselGal" placeholder="0.000" step="0.001" min="0" inputmode="decimal" oninput="updateStationCalc()">
+      </div>
+      <div class="form-group">
+        <label>Diesel total paid ($)</label>
+        <input type="number" id="stDieselCost" placeholder="0.00" step="0.01" min="0" inputmode="decimal" oninput="updateStationCalc()">
+      </div>
+    </div>
+    <div class="calc-row">
+      <div class="form-group">
+        <label>DEF (gal)</label>
+        <input type="number" id="stDefGal" placeholder="0.000" step="0.001" min="0" inputmode="decimal" oninput="updateStationCalc()">
+      </div>
+      <div class="form-group">
+        <label>DEF total paid ($)</label>
+        <input type="number" id="stDefCost" placeholder="0.00" step="0.01" min="0" inputmode="decimal" oninput="updateStationCalc()">
+      </div>
+    </div>
+    <div class="weight-display" id="stationCalc" style="display:none">
+      <div class="val" id="stationCalcTotal">$0.00</div>
+      <div class="lbl" id="stationCalcDetail"></div>
+    </div>
+  </div>
+  <div id="fuelCommonFields" style="display:none">
+    <div class="form-group">
+      <label id="fuelOdoLabel">Odometer</label>
+      <input type="number" id="fuelOdo" placeholder="Current mileage" inputmode="numeric">
     </div>
     <div class="form-group">
-      <label>DEF boxes used</label>
-      <input type="number" id="defBoxes" placeholder="0" step="1" min="0" inputmode="numeric">
+      <label>Notes</label>
+      <textarea id="fuelNotes" placeholder="Optional..."></textarea>
     </div>
+    <div id="fuelPlantNote" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:10px;margin:10px 0;font-size:11px;color:#94a3b8;text-align:center">
+      Cost is filled in by the office from bulk diesel/DEF deliveries. Just enter what you pumped.
+    </div>
+    <div id="fuelStationNote" style="display:none;background:#1e293b;border:1px solid #334155;border-radius:6px;padding:10px;margin:10px 0;font-size:11px;color:#94a3b8;text-align:center">
+      Copy gallons and dollars straight off the receipt. Turn the paper receipt in to the office.
+    </div>
+    <button type="button" class="btn-submit amber" onclick="submitFuel()">SUBMIT FUEL LOG</button>
   </div>
-  <div class="form-group">
-    <label>Odometer</label>
-    <input type="number" id="fuelOdo" placeholder="Current mileage" inputmode="numeric">
-  </div>
-  <div class="form-group">
-    <label>Notes</label>
-    <textarea id="fuelNotes" placeholder="Optional..."></textarea>
-  </div>
-  <div style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:10px;margin:10px 0;font-size:11px;color:#94a3b8;text-align:center">
-    Cost is filled in by the office from bulk diesel/DEF deliveries. Just enter what you pumped.
-  </div>
-  <button type="button" class="btn-submit amber" onclick="submitFuel()">SUBMIT FUEL LOG</button>
 </div>
 
 <!-- ===== DVIR TAB ===== -->
@@ -971,6 +1028,7 @@ document.addEventListener('DOMContentLoaded', function(){
       <span class="sys-toggle">+</span>
     </div>
     <div class="sys-update-body" style="display:none">
+      <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Nov 30</div><div class="sys-update-text">v2.7.1 - Fuel/DEF now asks where you filled up. PLANT works like before (gallons + DEF boxes). FUEL STATION asks for the station, diesel gallons and dollars, DEF gallons and dollars, and the odometer - copy them off the receipt.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Aug 24</div><div class="sys-update-text">v2.6.26 - FINISH LOAD fix. "Finish failed: unauthorized" is gone. START LOAD, FINISH LOAD and DELETE unfinished load now talk to the server correctly. If a load was started while this was broken, tapping FINISH sends it in as a full load automatically.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Aug 13</div><div class="sys-update-text">v2.6.25 - Product Type list updated. New types added: Wet Noodles, Ramen, Misc, Corn By-Product, Wheat By-Product, Rice By-Product. Nut Mix stays its own checkbox. All old test entries removed.</div></div>
       <div class="sys-update-item"><div class="sys-update-dot"></div><div class="sys-update-date">Jun 26</div><div class="sys-update-text">v2.6.24 - History fixed. The activity log had quietly stopped saving to the server on Jun 11 because the security token added that day was not attached to activity records - so the History tab only showed whatever was on your own phone. Token now attached: every driver’s logins, loads, fuel and DVIR write to the shared log again. Also bumped the default History window from 7 to 30 days so the full crew’s activity shows up the moment you open the tab.</div></div>
@@ -1555,6 +1613,36 @@ function setFuelDirection(dir) {
   document.getElementById('fuel-btn-out').className = 'toggle-btn' + (dir==='out' ? ' active-out' : '');
 }
 
+// v2.7.1: Plant vs Fuel Station
+var fuelLocation = '';
+function setFuelLocation(loc) {
+  fuelLocation = loc;
+  document.getElementById('fuel-btn-plant').className = 'toggle-btn' + (loc==='plant' ? ' active-in' : '');
+  document.getElementById('fuel-btn-station').className = 'toggle-btn' + (loc==='station' ? ' active-out' : '');
+  document.getElementById('fuelPlantFields').style.display = loc==='plant' ? '' : 'none';
+  document.getElementById('fuelStationFields').style.display = loc==='station' ? '' : 'none';
+  document.getElementById('fuelCommonFields').style.display = loc ? '' : 'none';
+  document.getElementById('fuelPlantNote').style.display = loc==='plant' ? '' : 'none';
+  document.getElementById('fuelStationNote').style.display = loc==='station' ? '' : 'none';
+  document.getElementById('fuelOdoLabel').textContent = loc==='station' ? 'Odometer (required)' : 'Odometer';
+}
+function onStationPick() {
+  var other = document.getElementById('stationPick').value === 'Other';
+  document.getElementById('stationOtherWrap').style.display = other ? '' : 'none';
+}
+function _stNum(id) { var v = parseFloat(document.getElementById(id).value); return (isFinite(v) && v > 0) ? v : 0; }
+function updateStationCalc() {
+  var dg = _stNum('stDieselGal'), dc = _stNum('stDieselCost'), fg = _stNum('stDefGal'), fc = _stNum('stDefCost');
+  var box = document.getElementById('stationCalc');
+  if (!dg && !dc && !fg && !fc) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  document.getElementById('stationCalcTotal').textContent = '$' + (dc + fc).toFixed(2);
+  var parts = [];
+  if (dg && dc) parts.push('Diesel $' + (dc / dg).toFixed(3) + '/gal');
+  if (fg && fc) parts.push('DEF $' + (fc / fg).toFixed(3) + '/gal');
+  document.getElementById('stationCalcDetail').textContent = 'Receipt total' + (parts.length ? ' - ' + parts.join(' - ') : '');
+}
+
 function setDirection(dir) {
   direction = dir;
   document.getElementById('btn-in').className = 'toggle-btn' + (dir==='in' ? ' active-in' : '');
@@ -1740,7 +1828,7 @@ function roundTons(net) {
 }
 
 // ===== AUTO-UPDATE (v2.5.7) =====
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.7.1';
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 async function checkForUpdate() {
@@ -2787,42 +2875,94 @@ if (typeof window !== 'undefined') {
 // v2.6.5: simplified entry. Drivers enter gallons (off pump meter) + DEF box
 // count. Costs are NOT entered here - office fills them via bulk diesel/DEF
 // price lookups on the Logistics Tracker. Station auto-stamps to the yard.
+// v2.7.1: PLANT keeps that flow. FUEL STATION = driver enters gallons + dollars off the receipt.
 function submitFuel() {
   try {
-  var fuelGal = parseFloat(document.getElementById('fuelGal').value) || 0;
-  var defBoxes = parseInt(document.getElementById('defBoxes').value, 10) || 0;
-  // 2.5 gal/box - derived so MPG math has real DEF gallons.
-  var defGal = defBoxes * 2.5;
+  if (!fuelLocation) { showToast('Pick PLANT or FUEL STATION', true); return; }
+  var isStation = fuelLocation === 'station';
+  var fuelGal, defBoxes, defGal, stationName = 'Yard', dieselCost = 0, defCost = 0, notes = document.getElementById('fuelNotes').value || '';
+  var odo = document.getElementById('fuelOdo').value;
+  var driver = document.getElementById('fuelDriver').value, fdate = document.getElementById('fuelDate').value;
+  var direction = fuelDirection === 'in' ? 'Inbound' : (fuelDirection === 'out' ? 'Outbound' : '');
+  if (!driver || !fdate) { showToast('Pick a driver and date', true); return; }
+  if (!direction) { showToast('Pick INBOUND or OUTBOUND for this fuel entry', true); return; }
+
+  if (isStation) {
+    // v2.7.1: fuel station fill - driver enters the receipt. Real dollars go to the
+    // Cost column (server only auto-prices when cost is 0) and the station name goes
+    // to Supplier/Station, so anything that is not 'Yard' is a station fill.
+    var pick = document.getElementById('stationPick').value;
+    stationName = pick === 'Other' ? (document.getElementById('stationOther').value || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() : pick;
+    if (!stationName) { showToast('Pick the station (or type its name)', true); return; }
+    if (/^(yard|plant)\b/i.test(stationName)) { showToast('That is the plant - tap PLANT instead', true); return; }
+    fuelGal = _stNum('stDieselGal'); dieselCost = _stNum('stDieselCost');
+    defGal = _stNum('stDefGal'); defCost = _stNum('stDefCost');
+    if (!fuelGal && !defGal) { showToast('Enter diesel gallons or DEF gallons (or both)', true); return; }
+    if (fuelGal && !dieselCost) { showToast('Enter the diesel total paid ($) off the receipt', true); return; }
+    if (dieselCost && !fuelGal) { showToast('Enter the diesel gallons off the receipt', true); return; }
+    if (defGal && !defCost) { showToast('Enter the DEF total paid ($) off the receipt', true); return; }
+    if (defCost && !defGal) { showToast('Enter the DEF gallons off the receipt', true); return; }
+    if (!(parseFloat(odo) > 0)) { showToast('Enter the odometer reading', true); return; }
+    var dPpg = fuelGal ? dieselCost / fuelGal : 0, fPpg = defGal ? defCost / defGal : 0;
+    if (fuelGal && (dPpg < 1.5 || dPpg > 10)) {
+      if (!confirm('Diesel works out to $' + dPpg.toFixed(2) + ' per gallon. That looks off.\n\nOK = it is right, send it.\nCancel = go back and fix it.')) return;
+    }
+    if (defGal && (fPpg < 1 || fPpg > 15)) {
+      if (!confirm('DEF works out to $' + fPpg.toFixed(2) + ' per gallon. That looks off.\n\nOK = it is right, send it.\nCancel = go back and fix it.')) return;
+    }
+    // DEF column on the sheet is in BOXES (2.5 gal). Convert so the column keeps one unit.
+    defBoxes = Math.round((defGal / 2.5) * 100) / 100;
+    var bits = ['STATION: ' + stationName];
+    if (fuelGal) bits.push('Diesel ' + fuelGal + ' gal $' + dieselCost.toFixed(2) + ' ($' + dPpg.toFixed(3) + '/gal)');
+    if (defGal) bits.push('DEF ' + defGal + ' gal $' + defCost.toFixed(2) + ' ($' + fPpg.toFixed(3) + '/gal)');
+    notes = bits.join(' | ') + (notes ? ' | ' + notes : '');
+  } else {
+    fuelGal = parseFloat(document.getElementById('fuelGal').value) || 0;
+    defBoxes = parseInt(document.getElementById('defBoxes').value, 10) || 0;
+    // 2.5 gal/box - derived so MPG math has real DEF gallons.
+    defGal = defBoxes * 2.5;
+    if (!fuelGal && !defBoxes) { showToast('Enter diesel gallons or DEF boxes (or both)', true); return; }
+  }
+  var totalCost = Math.round((dieselCost + defCost) * 100) / 100;
   const entry = {
-    date: document.getElementById('fuelDate').value,
-    driver: document.getElementById('fuelDriver').value,
+    date: fdate,
+    driver: driver,
     truck: document.getElementById('fuelTruck').value,
     fuelGal: fuelGal,
-    defGal: defGal,            // derived: boxes * 2.5
-    defBoxes: defBoxes,        // source of truth (inventory)
-    fuelCost: 0,               // office-filled
-    defCost: 0,                // office-filled
-    odometer: document.getElementById('fuelOdo').value,
-    direction: fuelDirection === 'in' ? 'Inbound' : (fuelDirection === 'out' ? 'Outbound' : ''),
-    station: 'Yard',  // auto-stamped (v2.6.19 normalized from 'Yard - 902 Monterey St')
-    notes: document.getElementById('fuelNotes').value,
+    defGal: defGal,            // plant: boxes * 2.5 / station: gallons off the receipt
+    defBoxes: defBoxes,        // plant: boxes used (inventory) / station: gallons / 2.5
+    fuelCost: dieselCost,      // plant: 0, office-filled / station: receipt $
+    defCost: defCost,          // plant: 0, office-filled / station: receipt $
+    odometer: odo,
+    direction: direction,
+    location: isStation ? 'Station' : 'Plant',   // v2.7.1
+    station: stationName,      // 'Yard' for plant fills (v2.6.19), station name otherwise
+    notes: notes,
     timestamp: new Date().toISOString()
   };
-  if(!entry.driver || !entry.date) { showToast('Pick a driver and date', true); return; }
-  if (!fuelGal && !defBoxes) { showToast('Enter diesel gallons or DEF boxes (or both)', true); return; }
-  if (!entry.direction) { showToast('Pick INBOUND or OUTBOUND for this fuel entry', true); return; }
+  if (isStation) {
+    entry.dieselPricePerGal = fuelGal ? Math.round((dieselCost / fuelGal) * 1000) / 1000 : 0;
+    entry.defPricePerGal = defGal ? Math.round((defCost / defGal) * 1000) / 1000 : 0;
+  }
 
   // Aliases for backend handleFuel (expects fuelAmount/defAmount/cost/supplier).
   entry.fuelAmount = entry.fuelGal;
   entry.defAmount = entry.defBoxes;        // v2.6.11 fix: was defGal, caused 'DEF (boxes)' column to receive gallons
-  entry.cost = 0;                   // office-filled later
+  entry.cost = totalCost;                  // plant: 0 = server prices it from bulk deliveries / station: receipt total
   entry.supplier = entry.station;
 
   addStore('fuel', entry);
   sheetsSync.send('fuel', entry);
-  logActivity("Fuel/DEF Submitted", (entry.driver||"?") + " - " + fuelGal + " gal fuel, " + defBoxes + " boxes DEF");
-  showToast('Fuel log saved - ' + fuelGal + ' gal, ' + defBoxes + ' DEF box' + (defBoxes === 1 ? '' : 'es'));
-  ['fuelGal','defBoxes','fuelOdo','fuelNotes'].forEach(id => { var _el = document.getElementById(id); if(_el) _el.value = ''; });
+  if (isStation) {
+    logActivity("Fuel/DEF Submitted", (entry.driver||"?") + " - STATION " + stationName + " - " + fuelGal + " gal fuel, " + defGal + " gal DEF, $" + totalCost.toFixed(2));
+    showToast('Station fuel saved - ' + fuelGal + ' gal, $' + totalCost.toFixed(2));
+  } else {
+    logActivity("Fuel/DEF Submitted", (entry.driver||"?") + " - " + fuelGal + " gal fuel, " + defBoxes + " boxes DEF");
+    showToast('Fuel log saved - ' + fuelGal + ' gal, ' + defBoxes + ' DEF box' + (defBoxes === 1 ? '' : 'es'));
+  }
+  ['fuelGal','defBoxes','fuelOdo','fuelNotes','stDieselGal','stDieselCost','stDefGal','stDefCost','stationOther'].forEach(id => { var _el = document.getElementById(id); if(_el) _el.value = ''; });
+  document.getElementById('stationPick').value = ''; onStationPick(); updateStationCalc();
+  setFuelLocation('');
   } catch(err) {
     console.error('[submitFuel]', err);
     showToast('Submit error: ' + (err && err.message ? err.message : String(err)), true);

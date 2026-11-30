@@ -1,7 +1,7 @@
 {
-  "version": "2.7.0",
-  "min_version": "2.7.0",
-  "released": "2026-11-12",
+  "version": "2.7.1",
+  "min_version": "2.7.1",
+  "released": "2026-11-30",
   "forceUpdate": true,
-  "notes": "Security: PIN is now checked by the server. No PINs or shared token in the app code. First login on each phone needs signal."
+  "notes": "Fuel/DEF now asks where you filled up: PLANT or FUEL STATION. Station fills take gallons and dollars off the receipt, plus odometer."
 }
